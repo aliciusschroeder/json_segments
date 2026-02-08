@@ -42,6 +42,10 @@ void json_segments_add(const char *unique_id, int sequence_number, int total_seg
             int index = all_json_segments[i].received_segments;
             all_json_segments[i].segments[index].sequence_number = sequence_number;
             all_json_segments[i].segments[index].json_segment = strdup(json_segment);
+            if (all_json_segments[i].segments[index].json_segment == NULL) {
+                fprintf(stderr, "Error: Memory allocation failed for segment data.\n");
+                return;
+            }
             all_json_segments[i].received_segments++;
             all_json_segments[i].last_received_timestamp = time(NULL);
 
@@ -64,11 +68,41 @@ void json_segments_add(const char *unique_id, int sequence_number, int total_seg
 
     int idx = all_json_segments_count;
     all_json_segments[idx].unique_id = strdup(unique_id);
+    if (all_json_segments[idx].unique_id == NULL) {
+        fprintf(stderr, "Error: Memory allocation failed for unique ID.\n");
+        // Rollback the realloc
+        JsonSegmentInfo *rollback = realloc(all_json_segments, sizeof(JsonSegmentInfo) * all_json_segments_count);
+        if (rollback != NULL) {
+            all_json_segments = rollback;
+        }
+        return;
+    }
     all_json_segments[idx].total_segments = total_segments;
     all_json_segments[idx].received_segments = 1;
     all_json_segments[idx].segments = malloc(sizeof(JsonSegment) * total_segments);
+    if (all_json_segments[idx].segments == NULL) {
+        fprintf(stderr, "Error: Memory allocation failed for segments array.\n");
+        free(all_json_segments[idx].unique_id);
+        // Rollback the realloc
+        JsonSegmentInfo *rollback = realloc(all_json_segments, sizeof(JsonSegmentInfo) * all_json_segments_count);
+        if (rollback != NULL) {
+            all_json_segments = rollback;
+        }
+        return;
+    }
     all_json_segments[idx].segments[0].sequence_number = sequence_number;
     all_json_segments[idx].segments[0].json_segment = strdup(json_segment);
+    if (all_json_segments[idx].segments[0].json_segment == NULL) {
+        fprintf(stderr, "Error: Memory allocation failed for segment data.\n");
+        free(all_json_segments[idx].segments);
+        free(all_json_segments[idx].unique_id);
+        // Rollback the realloc
+        JsonSegmentInfo *rollback = realloc(all_json_segments, sizeof(JsonSegmentInfo) * all_json_segments_count);
+        if (rollback != NULL) {
+            all_json_segments = rollback;
+        }
+        return;
+    }
     all_json_segments[idx].last_received_timestamp = time(NULL);
     all_json_segments_count++;
 
@@ -160,6 +194,15 @@ cJSON **json_segments_split_string(const char *str, const char *uid, int max_len
         }
 
         char *seg_str = strndup(str + start_idx, end_idx - start_idx);
+        if (seg_str == NULL) {
+            fprintf(stderr, "Error: Memory allocation failed for segment string.\n");
+            // Clean up previously created segments
+            for (int j = 0; j < i; j++) {
+                cJSON_Delete(segments[j]);
+            }
+            free(segments);
+            return NULL;
+        }
 
         json_segments_create_single(&segments[i], (char *)uid, i + 1, total_segments, seg_str);
 
